@@ -54,7 +54,9 @@ jobs:
           python-version: '3.12'
 
       - name: Preparar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Instalar componentes Android requeridos
         run: |
@@ -101,3 +103,4 @@ jobs:
           path: out/Gortex-Launcher.apk
           if-no-files-found: error
           retention-days: 30
+
