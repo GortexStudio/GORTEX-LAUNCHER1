@@ -1,4 +1,5 @@
 
+
 name: Build GORTEX Launcher APK
 
 on:
@@ -22,14 +23,18 @@ jobs:
           java-version: '21'
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Aceptar licencias Android
-        run: yes | sdkmanager --licenses
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: ''
 
       - name: Instalar herramientas Android
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "platform-tools"
 
       - name: Extraer ZIP de GORTEX
         run: |
@@ -45,16 +50,15 @@ jobs:
 
       - name: Buscar proyecto Android
         run: |
-          GRADLE_FILE=$(find extracted -type f \
-            \( -name "build.gradle" -o -name "build.gradle.kts" \) \
-            | grep "/Android/" | head -n 1)
+          ANDROID_DIR=$(find extracted -type f \
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            | grep "/Android/" | head -n 1 | xargs -r dirname)
 
-          if [ -z "$GRADLE_FILE" ]; then
+          if [ -z "$ANDROID_DIR" ]; then
             echo "ERROR: No se encontró el proyecto Android"
             exit 1
           fi
 
-          ANDROID_DIR=$(dirname "$GRADLE_FILE")
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
       - name: Configurar Gradle
@@ -65,9 +69,22 @@ jobs:
       - name: Compilar APK
         run: gradle -p "$ANDROID_DIR" assembleDebug
 
+      - name: Buscar APK
+        id: apk
+        run: |
+          APK=$(find "$ANDROID_DIR" -type f \
+            -path "*/outputs/apk/debug/*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: No se generó el APK"
+            exit 1
+          fi
+
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: GORTEX-LAUNCHER-APK
-          path: extracted/**/Android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
