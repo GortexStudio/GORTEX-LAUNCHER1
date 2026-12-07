@@ -1,12 +1,11 @@
 
+
 name: Compilación del lanzador GORTEX 0.5.2
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -15,6 +14,10 @@ jobs:
   windows:
     name: Crear launcher para Windows
     runs-on: windows-latest
+
+    defaults:
+      run:
+        working-directory: GORTEX_LAUNCHER/PC
 
     steps:
       - name: Descargar código
@@ -25,23 +28,26 @@ jobs:
         with:
           node-version: 20
 
+      - name: Comprobar proyecto
+        run: |
+          if (!(Test-Path "package.json")) {
+            throw "No se encontró PC/package.json"
+          }
+
       - name: Instalar dependencias
-        working-directory: PC
         run: npm install --no-audit --no-fund
 
       - name: Crear instalador Windows
-        working-directory: PC
         run: npm run dist:win
 
       - name: Crear versión portable
-        working-directory: PC
         run: npm run dist:win:portable
 
       - name: Guardar instaladores
         uses: actions/upload-artifact@v4
         with:
           name: GORTEX-Launcher-Windows
-          path: PC/dist/
+          path: GORTEX_LAUNCHER/PC/dist/
           if-no-files-found: error
 
   android:
@@ -58,26 +64,27 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configurar SDK existente
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
 
-      - name: Aceptar licencias Android
+      - name: Aceptar licencias
         run: yes | sdkmanager --licenses || true
 
-      - name: Instalar herramientas Android
+      - name: Instalar paquetes SDK
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Buscar proyecto Gradle
+      - name: Buscar proyecto Android
         id: gradle
         shell: bash
         run: |
           FILE=$(find . -type f -name gradlew \
             -not -path "./.git/*" | head -n 1)
           if [ -z "$FILE" ]; then
-            echo "No se encontró gradlew en el proyecto."
+            echo "No se encontró un proyecto Gradle Android."
             exit 1
           fi
           echo "wrapper=$FILE" >> "$GITHUB_OUTPUT"
