@@ -1,104 +1,83 @@
 
-
-name: Compilación del lanzador GORTEX 0.5.2
+name: GORTEX Launcher Build
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+    paths:
+      - 'GORTEX_LAUNCHER_0_5_2_JAVA_FUNCIONAL.zip'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    name: Crear launcher para Windows
-    runs-on: windows-latest
-
-    defaults:
-      run:
-        working-directory: GORTEX_LAUNCHER/PC
-
-    steps:
-      - name: Descargar código
-        uses: actions/checkout@v4
-
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Comprobar proyecto
-        run: |
-          if (!(Test-Path "package.json")) {
-            throw "No se encontró PC/package.json"
-          }
-
-      - name: Instalar dependencias
-        run: npm install --no-audit --no-fund
-
-      - name: Crear instalador Windows
-        run: npm run dist:win
-
-      - name: Crear versión portable
-        run: npm run dist:win:portable
-
-      - name: Guardar instaladores
-        uses: actions/upload-artifact@v4
-        with:
-          name: GORTEX-Launcher-Windows
-          path: GORTEX_LAUNCHER/PC/dist/
-          if-no-files-found: error
-
-  android:
-    name: Crear APK para Android
+  build:
+    name: Build GORTEX Launcher
     runs-on: ubuntu-latest
 
     steps:
-      - name: Descargar código
+      - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      - name: Verificar proyecto base
+        run: |
+          if [ ! -f "GORTEX_LAUNCHER_0_5_2_JAVA_FUNCIONAL.zip" ]; then
+            echo "ERROR: No se encontró el ZIP del proyecto base."
+            exit 1
+          fi
+
+      - name: Preparar Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '21'
 
-      - name: Configurar SDK existente
+      - name: Preparar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Descomprimir proyecto base
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          mkdir -p gortex_project
+          unzip -q GORTEX_LAUNCHER_0_5_2_JAVA_FUNCIONAL.zip -d gortex_project
 
-      - name: Aceptar licencias
-        run: yes | sdkmanager --licenses || true
-
-      - name: Instalar paquetes SDK
+      - name: Encontrar proyecto Flutter
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          PROJECT_FILE=$(find gortex_project -name pubspec.yaml -print -quit)
 
-      - name: Buscar proyecto Android
-        id: gradle
-        shell: bash
-        run: |
-          FILE=$(find . -type f -name gradlew \
-            -not -path "./.git/*" | head -n 1)
-          if [ -z "$FILE" ]; then
-            echo "No se encontró un proyecto Gradle Android."
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: No se encontró pubspec.yaml."
             exit 1
           fi
-          echo "wrapper=$FILE" >> "$GITHUB_OUTPUT"
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Instalar dependencias
+        run: |
+          cd "$PROJECT_DIR"
+          flutter pub get
+
+      - name: Verificar Flutter
+        run: |
+          cd "$PROJECT_DIR"
+          flutter analyze
 
       - name: Compilar APK
-        shell: bash
         run: |
-          chmod +x "${{ steps.gradle.outputs.wrapper }}"
-          cd "$(dirname "${{ steps.gradle.outputs.wrapper }}")"
-          ./gradlew assembleDebug
+          cd "$PROJECT_DIR"
+          flutter build apk --debug
 
-      - name: Guardar APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: GORTEX-Launcher-Android
-          path: "**/build/outputs/apk/**/*.apk"
+          name: GORTEX-LAUNCHER-APK
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
+
