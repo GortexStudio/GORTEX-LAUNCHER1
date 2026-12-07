@@ -1,4 +1,3 @@
-
 name: GORTEX Android - Compilar APK
 
 on:
@@ -21,7 +20,7 @@ jobs:
       - name: Extraer el ZIP del proyecto
         run: |
           set -euo pipefail
-          ZIP="GORTEX_LAUNCHER_0_7_0_.zip"
+          ZIP="GORTEX_LAUNCHER_0_7_0_(2).zip"
           echo "Usando: $ZIP"
           ls -l "$ZIP"
           file "$ZIP"
@@ -80,3 +79,4 @@ jobs:
           path: out/GortexLauncher.apk
           if-no-files-found: error
           retention-days: 30
+
