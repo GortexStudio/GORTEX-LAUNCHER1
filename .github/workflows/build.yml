@@ -1,20 +1,21 @@
-name: Build GORTEX Launcher 0.5.2
+
+name: Compilación del lanzador GORTEX 0.5.2
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'PC/**'
-      - 'Android/**'
-      - '.github/workflows/build.yml'
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
 jobs:
-  build-windows:
-    name: Build Minecraft Java Launcher (Windows)
+  windows:
+    name: Crear launcher para Windows
     runs-on: windows-latest
+
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
@@ -22,30 +23,31 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: PC/package-lock.json
+          node-version: 20
 
       - name: Instalar dependencias
         working-directory: PC
         run: npm install --no-audit --no-fund
 
-      - name: Crear instalador y versión portable
+      - name: Crear instalador Windows
         working-directory: PC
         run: npm run dist:win
+
+      - name: Crear versión portable
+        working-directory: PC
+        run: npm run dist:win:portable
 
       - name: Guardar instaladores
         uses: actions/upload-artifact@v4
         with:
-          name: GORTEX-Launcher-0.5.2-Windows
-          path: |
-            PC/dist/*.exe
+          name: GORTEX-Launcher-Windows
+          path: PC/dist/
           if-no-files-found: error
-          retention-days: 14
 
-  build-android:
-    name: Build APK Android
+  android:
+    name: Crear APK para Android
     runs-on: ubuntu-latest
+
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
@@ -54,27 +56,42 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: 17
 
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Instalar componentes Android
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Aceptar licencias Android
+        run: yes | sdkmanager --licenses || true
 
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Instalar herramientas Android
+        run: |
+          sdkmanager "platform-tools"
+          sdkmanager "platforms;android-35"
+          sdkmanager "build-tools;35.0.0"
+
+      - name: Buscar proyecto Gradle
+        id: gradle
+        shell: bash
+        run: |
+          FILE=$(find . -type f -name gradlew \
+            -not -path "./.git/*" | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "No se encontró gradlew en el proyecto."
+            exit 1
+          fi
+          echo "wrapper=$FILE" >> "$GITHUB_OUTPUT"
 
       - name: Compilar APK
-        working-directory: Android
-        run: gradle assembleDebug
+        shell: bash
+        run: |
+          chmod +x "${{ steps.gradle.outputs.wrapper }}"
+          cd "$(dirname "${{ steps.gradle.outputs.wrapper }}")"
+          ./gradlew assembleDebug
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: GORTEX-Launcher-0.5.2-APK
-          path: Android/app/build/outputs/apk/debug/app-debug.apk
+          name: GORTEX-Launcher-Android
+          path: "**/build/outputs/apk/**/*.apk"
           if-no-files-found: error
-          retention-days: 14
