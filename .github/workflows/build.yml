@@ -37,7 +37,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Extraer proyecto
-        run: unzip GORTEX_LAUNCHER_MOVIL.zip -d extracted
+        run: unzip GORTEX_LAUNCHER_JAVA21.zip -d extracted
 
       - name: Compilar APK
         working-directory: extracted/GORTEX_LAUNCHER/Android
