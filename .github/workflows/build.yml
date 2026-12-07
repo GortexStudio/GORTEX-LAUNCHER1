@@ -20,7 +20,7 @@ jobs:
       - name: Extraer el ZIP del proyecto
         run: |
           set -euo pipefail
-          ZIP="GORTEX_LAUNCHER_0_7_0_(2).ZIP"
+          ZIP="GORTEX_LAUNCHER_0_7_0 (2).zip"
           echo "Usando: $ZIP"
           ls -l "$ZIP"
           file "$ZIP"
