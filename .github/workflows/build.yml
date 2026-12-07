@@ -126,6 +126,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: GORTEX-Launcher-Source
-          path: GORTEX_LAUNCHER_0_7_0_WESOS217.zip
+          path: GORTEX_LAUNCHER_0_7_0.zip
           if-no-files-found: error
           retention-days: 30
