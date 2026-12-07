@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP="GORTEX_LAUNCHER_0_7_0_WESOS217.zip"
+          ZIP="GORTEX_LAUNCHER_0_7_0_.zip"
 
           if [ ! -f "$ZIP" ]; then
             echo "ERROR: No se encontró $ZIP"
