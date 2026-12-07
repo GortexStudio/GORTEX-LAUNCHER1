@@ -1,6 +1,7 @@
 
 
-name: GORTEX LAUNCHER 0.7.0 - Build completo
+
+name: GORTEX LAUNCHER 0.7.0 - Android APK
 
 on:
   workflow_dispatch:
@@ -11,133 +12,79 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validar GORTEX
+  build-android:
+    name: Compilar GORTEX LAUNCHER APK
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Preparar Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
 
       - name: Extraer ZIP de GORTEX
-        shell: bash
         run: |
           ZIP="GORTEX_LAUNCHER_0_7_0_WESOS217.zip"
 
           if [ ! -f "$ZIP" ]; then
-            echo "ERROR: No existe $ZIP en la raíz"
+            echo "ERROR: No se encontró $ZIP"
             exit 1
           fi
 
           mkdir extracted
           unzip -q "$ZIP" -d extracted
 
-          APP_JS=$(find extracted -type f -path '*/PC/app.js' -print -quit)
+          PROJECT_DIR="extracted/GORTEX_LAUNCHER"
 
-          if [ -z "$APP_JS" ]; then
-            echo "ERROR: No se encontró PC/app.js dentro del ZIP"
+          if [ ! -f "$PROJECT_DIR/Android/app/build.gradle" ]; then
+            echo "ERROR: No se encontró el proyecto Android"
+            find extracted -name build.gradle
             exit 1
           fi
 
-          PROJECT_DIR="${APP_JS%/PC/app.js}"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Proyecto encontrado: $PROJECT_DIR"
-
-      - name: Comprobar JavaScript
-        shell: bash
-        run: |
-          node --check "$PROJECT_DIR/PC/app.js"
-          node --check "$PROJECT_DIR/PC/electron/main.cjs"
-          node --check "$PROJECT_DIR/PC/electron/preload.cjs"
-          node --check "$PROJECT_DIR/PC/sync/sync.js"
-          node --check "$PROJECT_DIR/server/src/server.js"
-          node --check "$PROJECT_DIR/server/src/create-admin.js"
-
-      - name: Validar JSON
-        shell: bash
-        run: |
-          cd "$PROJECT_DIR"
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          files = [
-              Path("PC/package.json"),
-              Path("server/package.json")
-          ]
-          files += list(Path("docs").rglob("*.json"))
-
-          for path in files:
-              json.loads(path.read_text(encoding="utf-8"))
-              print("OK:", path)
-          PY
-
-  build-windows:
-    name: Compilar GORTEX EXE
-    runs-on: windows-latest
-    needs: validate
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Extraer ZIP
-        shell: bash
-        run: |
-          unzip -q GORTEX_LAUNCHER_0_7_0_WESOS217.zip -d extracted
-          APP_JS=$(find extracted -type f -path '*/PC/app.js' -print -quit)
-          test -n "$APP_JS"
-          PROJECT_DIR="${APP_JS%/PC/app.js}"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Instalar dependencias
-        shell: bash
-        run: |
-          cd "$PROJECT_DIR/PC"
-          npm install --no-audit --no-fund
-
-      - name: Compilar EXE
-        shell: bash
-        run: |
-          cd "$PROJECT_DIR/PC"
-          npm run dist:win
-
-      - name: Preparar EXE
-        shell: bash
-        run: |
-          cp "$PROJECT_DIR/PC/dist/GortexLauncher.exe" GortexLauncher.exe
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GortexLauncher-Windows
-          path: GortexLauncher.exe
-          if-no-files-found: error
-
-  build-android:
-    name: Compilar GORTEX APK
-    runs-on: ubuntu-latest
-    needs: validate
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
+      - name: Preparar Java 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
+          cache-dependency-path: extracted/GORTEX_LAUNCHER/Android/*.gradle
 
-      - uses: android-actions/setup-android@v3
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Extraer ZIP
-        shell: bash
+      - name: Instalar Android SDK 35
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar APK
+        run: |
+          cd "$PROJECT_DIR/Android"
+          gradle assembleDebug --no-daemon
+
+      - name: Verificar APK
+        run: |
+          APK="$PROJECT_DIR/Android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: No se generó el APK"
+            exit 1
+          fi
+
+          cp "$APK" GortexLauncher.apk
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GortexLauncher-Android-APK
+          path: GortexLauncher.apk
+          if-no-files-found: error
+          retention-days: 30
         run: |
           unzip -q GORTEX_LAUNCHER_0_7_0_WESOS217.zip -d extracted
           APP_GRADLE=$(find extracted -type f -path '*/Android/app/build.gradle' -print -quit)
