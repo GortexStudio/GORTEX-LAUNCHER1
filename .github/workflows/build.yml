@@ -20,7 +20,7 @@ jobs:
       - name: Extraer el ZIP del proyecto
         run: |
           set -euo pipefail
-          ZIP="GORTEX_LAUNCHER_0_7_0_(2).zip"
+          ZIP="GORTEX_LAUNCHER_0_7_0_(2).ZIP"
           echo "Usando: $ZIP"
           ls -l "$ZIP"
           file "$ZIP"
@@ -76,7 +76,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GortexLauncher-APK
-          path: out/GortexLauncher.apk
+          path: out/GortexLauncher1.apk
           if-no-files-found: error
           retention-days: 30
 
