@@ -1,71 +1,67 @@
-name: GORTEX Launcher para Windows
+name: Build GORTEX Launcher Windows
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
     paths:
-      - 'GORTEX-Windows-FACIL.zip'
+      - 'GORTEX-Windows-Port.zip'
       - '.github/workflows/build.yml'
 
 jobs:
-  build-windows:
+  build:
     runs-on: windows-latest
     steps:
-      - name: Descargar repositorio
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Instalar .NET 8
+      - name: Extract GORTEX source ZIP
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'GORTEX-Windows-Port.zip'
+          if (!(Test-Path $zip)) {
+            throw 'No se encontró GORTEX-Windows-Port.zip en la raíz del repositorio.'
+          }
+          $destination = Join-Path $env:RUNNER_TEMP 'gortex-source'
+          Expand-Archive -LiteralPath $zip -DestinationPath $destination -Force
+          $project = Get-ChildItem -Path $destination -Filter 'GORTEX.Windows.csproj' -Recurse | Select-Object -First 1
+          if (!$project) {
+            throw 'El ZIP no contiene GORTEX.Windows.csproj.'
+          }
+          "PROJECT_DIR=$($project.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
 
-      - name: Extraer proyecto desde ZIP
-        id: extract
+      - name: Add native Minecraft launcher library
+        shell: pwsh
+        run: dotnet add "$env:PROJECT_DIR\GORTEX.Windows.csproj" package CmlLib.Core
+
+      - name: Restore
+        shell: pwsh
+        run: dotnet restore "$env:PROJECT_DIR\GORTEX.Windows.csproj"
+
+      - name: Publish Windows x64 EXE
         shell: pwsh
         run: |
-          $zip = Join-Path $env:GITHUB_WORKSPACE 'GORTEX-Windows-FACIL.zip'
-          if (-not (Test-Path $zip)) {
-            Write-Error 'No se encontró GORTEX-Windows-FACIL.zip en la raíz del repositorio. Subí ese ZIP junto al build.yml.'
-            exit 1
-          }
-          $destination = Join-Path $env:RUNNER_TEMP 'gortex-source'
-          Expand-Archive -LiteralPath $zip -DestinationPath $destination -Force
-          $project = Get-ChildItem -Path $destination -Filter 'GORTEX.Windows.csproj' -Recurse -File | Select-Object -First 1
-          if (-not $project) {
-            Write-Error 'El ZIP no contiene GORTEX.Windows.csproj. Volvé a subir el ZIP GORTEX-Windows-FACIL.zip correcto.'
-            exit 1
-          }
-          "project_dir=$($project.Directory.FullName)" >> $env:GITHUB_OUTPUT
-          Write-Host "Proyecto encontrado: $($project.FullName)"
-
-      - name: Restaurar dependencias
-        run: dotnet restore "${{ steps.extract.outputs.project_dir }}\GORTEX.Windows.csproj"
-        id: restore
-
-      - name: Publicar GORTEX.exe para Windows x64
-        shell: pwsh
-        run: |
-          $project = Join-Path '${{ steps.extract.outputs.project_dir }}' 'GORTEX.Windows.csproj'
-          $output = Join-Path $env:GITHUB_WORKSPACE 'publish'
-          dotnet publish $project `
+          $out = Join-Path $env:GITHUB_WORKSPACE 'publish'
+          dotnet publish "$env:PROJECT_DIR\GORTEX.Windows.csproj" `
             --configuration Release `
             --runtime win-x64 `
             --self-contained true `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
-            --output $output
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path (Join-Path $output 'GORTEX.exe'))) {
-            Write-Error 'La compilación terminó, pero no apareció publish/GORTEX.exe.'
-            exit 1
+            --output $out
+          if (!(Test-Path (Join-Path $out 'GORTEX.exe'))) {
+            throw 'La compilación terminó pero no se encontró GORTEX.exe.'
           }
 
-      - name: Subir GORTEX.exe
+      - name: Upload GORTEX EXE
         uses: actions/upload-artifact@v4
         with:
           name: GORTEX-Launcher-Windows-x64
           path: publish/GORTEX.exe
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
