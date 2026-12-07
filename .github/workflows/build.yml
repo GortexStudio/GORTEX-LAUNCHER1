@@ -1,11 +1,12 @@
 
+
 name: Crear APK de GORTEX
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "GORTEX_LAUNCHER_MOVIL.zip"
+      - "GORTEX_LAUNCHER_JAVA21.zip"
       - ".github/workflows/build.yml"
 
 jobs:
@@ -18,16 +19,13 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v4
         with:
-          packages: ''
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
 
-      - name: Instalar componentes Android
+      - name: Instalar Android SDK
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
@@ -39,12 +37,24 @@ jobs:
       - name: Extraer proyecto
         run: unzip GORTEX_LAUNCHER_JAVA21.zip -d extracted
 
+      - name: Encontrar proyecto Android
+        run: |
+          ANDROID_DIR=$(find extracted -type f -name settings.gradle | head -n 1 | xargs dirname)
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+          echo "Proyecto encontrado: $ANDROID_DIR"
+
       - name: Compilar APK
-        working-directory: extracted/GORTEX_LAUNCHER/Android
-        run: gradle assembleDebug
+        run: |
+          cd "$ANDROID_DIR"
+          gradle assembleDebug
+
+      - name: Preparar APK
+        run: |
+          mkdir -p resultado
+          find extracted -name app-debug.apk -exec cp {} resultado/GORTEX-LAUNCHER.apk \;
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
           name: GORTEX-LAUNCHER-APK
-          path: extracted/GORTEX_LAUNCHER/Android/app/build/outputs/apk/debug/app-debug.apk
+          path: resultado/GORTEX-LAUNCHER.apk
