@@ -1,60 +1,73 @@
 
 
-name: Crear APK de GORTEX
+
+name: Build GORTEX Launcher APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "GORTEX_LAUNCHER_JAVA21.zip"
-      - ".github/workflows/build.yml"
+      - 'GORTEX_LAUNCHER_BASE_04_GITHUB.zip'
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: '21'
 
-      - uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Instalar Android SDK
+      - name: Instalar herramientas Android
         run: |
-          yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
-      - name: Extraer proyecto
-        run: unzip GORTEX_LAUNCHER_JAVA21.zip -d extracted
-
-      - name: Encontrar proyecto Android
+      - name: Extraer ZIP de GORTEX
         run: |
-          ANDROID_DIR=$(find extracted -type f -name settings.gradle | head -n 1 | xargs dirname)
+          ZIP_FILE="GORTEX_LAUNCHER_BASE_04_GITHUB.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: No se encontró $ZIP_FILE"
+            exit 1
+          fi
+
+          mkdir extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+      - name: Buscar proyecto Android
+        run: |
+          GRADLE_FILE=$(find extracted -type f \
+            \( -name "build.gradle" -o -name "build.gradle.kts" \) \
+            | grep "/Android/" | head -n 1)
+
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: No se encontró el proyecto Android"
+            exit 1
+          fi
+
+          ANDROID_DIR=$(dirname "$GRADLE_FILE")
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
-          echo "Proyecto encontrado: $ANDROID_DIR"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Compilar APK
-        run: |
-          cd "$ANDROID_DIR"
-          gradle assembleDebug
+        run: gradle -p "$ANDROID_DIR" assembleDebug
 
-      - name: Preparar APK
-        run: |
-          mkdir -p resultado
-          find extracted -name app-debug.apk -exec cp {} resultado/GORTEX-LAUNCHER.apk \;
-
-      - name: Guardar APK
+      - name: Subir APK
         uses: actions/upload-artifact@v4
         with:
           name: GORTEX-LAUNCHER-APK
-          path: resultado/GORTEX-LAUNCHER.apk
+          path: extracted/**/Android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
