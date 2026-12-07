@@ -1,67 +1,103 @@
-name: Build GORTEX Launcher Windows
+name: Gortex Launcher - Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      runtime_apk_url:
+        description: 'Opcional: URL de un APK oficial de PojavLauncher para extraer los runtimes Java'
+        required: false
+        default: ''
   push:
-    paths:
-      - 'GORTEX-Windows-Port.zip'
-      - '.github/workflows/build.yml'
+    branches: [main, master]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: windows-latest
+  build-android:
+    name: Compilar Gortex Launcher para Android
+    runs-on: ubuntu-22.04
     steps:
-      - name: Checkout repository
+      - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Extract GORTEX source ZIP
-        shell: pwsh
+      - name: Extraer el proyecto Gortex desde el ZIP
+        shell: bash
         run: |
-          $zip = Join-Path $env:GITHUB_WORKSPACE 'GORTEX-Windows-Port.zip'
-          if (!(Test-Path $zip)) {
-            throw 'No se encontró GORTEX-Windows-Port.zip en la raíz del repositorio.'
-          }
-          $destination = Join-Path $env:RUNNER_TEMP 'gortex-source'
-          Expand-Archive -LiteralPath $zip -DestinationPath $destination -Force
-          $project = Get-ChildItem -Path $destination -Filter 'GORTEX.Windows.csproj' -Recurse | Select-Object -First 1
-          if (!$project) {
-            throw 'El ZIP no contiene GORTEX.Windows.csproj.'
-          }
-          "PROJECT_DIR=$($project.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 3 -type f -iname 'GORTEX-Launcher-Celular.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No se encontró GORTEX-Launcher-Celular.zip en el repositorio. Subí ese ZIP a la raíz." >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/gortex-source"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/gortex-source"
+          PROJECT_DIR="$RUNNER_TEMP/gortex-source/gortex-engine"
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
+            echo "El ZIP no contiene gortex-engine/settings.gradle. Revisá que hayas subido el ZIP correcto." >&2
+            find "$RUNNER_TEMP/gortex-source" -maxdepth 3 -type f | head -80
+            exit 1
+          fi
+          echo "GORTEX_PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+      - name: Instalar Java 8 y Java 17
+        uses: actions/setup-java@v4
         with:
-          dotnet-version: '8.0.x'
+          distribution: temurin
+          java-version: |
+            8
+            17
 
-      - name: Add native Minecraft launcher library
-        shell: pwsh
-        run: dotnet add "$env:PROJECT_DIR\GORTEX.Windows.csproj" package CmlLib.Core
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Restore
-        shell: pwsh
-        run: dotnet restore "$env:PROJECT_DIR\GORTEX.Windows.csproj"
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Publish Windows x64 EXE
-        shell: pwsh
+      - name: Instalar componentes Android requeridos
         run: |
-          $out = Join-Path $env:GITHUB_WORKSPACE 'publish'
-          dotnet publish "$env:PROJECT_DIR\GORTEX.Windows.csproj" `
-            --configuration Release `
-            --runtime win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:EnableCompressionInSingleFile=true `
-            --output $out
-          if (!(Test-Path (Join-Path $out 'GORTEX.exe'))) {
-            throw 'La compilación terminó pero no se encontró GORTEX.exe.'
-          }
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'ndk;25.2.9519653'
 
-      - name: Upload GORTEX EXE
+      - name: Preparar Gradle 8.11
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11'
+
+      - name: Descargar runtimes Java requeridos por Gortex
+        working-directory: ${{ env.GORTEX_PROJECT_DIR }}
+        env:
+          RUNTIME_APK_URL: ${{ inputs.runtime_apk_url }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/fetch_runtime.py
+
+      - name: Actualizar lista de idiomas
+        working-directory: ${{ env.GORTEX_PROJECT_DIR }}
+        run: bash scripts/languagelist_updater.sh
+
+      - name: Compilar módulo auxiliar con Java 8
+        working-directory: ${{ env.GORTEX_PROJECT_DIR }}
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_8_X64"
+          gradle :jre_lwjgl3glfw:build --no-daemon
+
+      - name: Compilar APK Gortex Launcher con Java 17
+        working-directory: ${{ env.GORTEX_PROJECT_DIR }}
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          gradle :app_pojavlauncher:assembleDebug --no-daemon
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app_pojavlauncher/build/outputs/apk/debug/app_pojavlauncher-debug.apk \
+            "$GITHUB_WORKSPACE/out/Gortex-Launcher.apk"
+
+      - name: Publicar Gortex Launcher APK
         uses: actions/upload-artifact@v4
         with:
-          name: GORTEX-Launcher-Windows-x64
-          path: publish/GORTEX.exe
+          name: Gortex-Launcher-Android
+          path: out/Gortex-Launcher.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
