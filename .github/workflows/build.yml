@@ -1,103 +1,82 @@
 
-
-
-name: GORTEX LAUNCHER 0.7.0 - Android APK
+name: GORTEX Android - Compilar APK
 
 on:
   workflow_dispatch:
+    inputs:
+      runtime_apk_url:
+        description: "(Opcional) URL de un APK oficial de PojavLauncher del que sacar el runtime de Java"
+        required: false
+        default: ""
   push:
-    branches:
-      - main
-      - master
-
-permissions:
-  contents: read
+    branches: [main, master]
 
 jobs:
-  build-android:
-    name: Compilar GORTEX APK
-    runs-on: ubuntu-latest
-
+  build:
+    runs-on: ubuntu-22.04
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Extraer ZIP de GORTEX
-        shell: bash
+      - name: Extraer el ZIP del proyecto
         run: |
           set -euo pipefail
+          ZIP="GORTEX_LAUNCHER_0_7_0_.zip"
+          echo "Usando: $ZIP"
+          ls -l "$ZIP"
+          file "$ZIP"
+          unzip -tq "$ZIP"
+          mkdir -p _src
+          unzip -q -o "$ZIP" -d _src
+          cp -a _src/gortex-engine/. .
+          rm -rf _src
+          ls
 
-          ZIP="GORTEX_LAUNCHER_0_7_0_.zip.ZIP"
-
-          if [ ! -f "$ZIP" ]; then
-            echo "ERROR: No se encontró $ZIP"
-            exit 1
-          fi
-
-          mkdir -p extracted
-          unzip -q "$ZIP" -d extracted
-
-          SETTINGS=$(find extracted -type f \
-            -path '*/Android/settings.gradle*' \
-            -print -quit)
-
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: No se encontró Android/settings.gradle"
-            find extracted -maxdepth 5 -type f
-            exit 1
-          fi
-
-          PROJECT_DIR="${SETTINGS%/Android/settings.gradle*}"
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Proyecto: $PROJECT_DIR"
-
-      - name: Preparar Java 21
-        uses: actions/setup-java@v5
+      - name: Java 8 y 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: |
+            17
+            8
 
-      - name: Preparar Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-      - name: Instalar SDK Android
-        run: |
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+      - name: Descargar runtime de Java (JRE 8/17/21)
+        env:
+          RUNTIME_APK_URL: ${{ inputs.runtime_apk_url }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/fetch_runtime.py
 
-          yes | sdkmanager --licenses || true
-
-      - name: Preparar Gradle
+      - name: Preparar Gradle 8.11
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.11"
 
-      - name: Compilar APK
-        shell: bash
+      - name: Lista de idiomas
         run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR/Android"
-          gradle assembleDebug --no-daemon --stacktrace
+          chmod +x scripts/languagelist_updater.sh
+          ./scripts/languagelist_updater.sh
 
-      - name: Verificar APK
+      - name: Compilar módulos auxiliares (Java 8)
         run: |
-          APK="$PROJECT_DIR/Android/app/build/outputs/apk/debug/app-debug.apk"
+          export JAVA_HOME="$JAVA_HOME_8_X64"
+          gradle :jre_lwjgl3glfw:build --no-daemon
 
-          if [ ! -f "$APK" ]; then
-            echo "ERROR: APK no generado"
-            exit 1
-          fi
-
-          cp "$APK" GortexLauncher.apk
-          ls -lh GortexLauncher.apk
+      - name: Compilar APK de GORTEX
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          gradle :app_pojavlauncher:assembleDebug --no-daemon
+          mkdir -p out
+          cp app_pojavlauncher/build/outputs/apk/debug/app_pojavlauncher-debug.apk out/GortexLauncher.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: GortexLauncher-Android-APK
-          path: GortexLauncher.apk
+          name: GortexLauncher-APK
+          path: out/GortexLauncher.apk
           if-no-files-found: error
           retention-days: 30
