@@ -4,9 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
-    paths:
-      - 'GORTEX-Windows/**'
-      - '.github/workflows/build.yml'
 
 jobs:
   build-windows:
@@ -20,24 +17,38 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Restaurar dependencias
-        run: dotnet restore GORTEX-Windows/GORTEX.Windows.csproj
+      - name: Buscar proyecto GORTEX
+        id: project
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter 'GORTEX.Windows.csproj' -Recurse -File | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } | Select-Object -First 1
+          if (-not $project) {
+            Write-Error 'No se encontró GORTEX.Windows.csproj. Comprueba que el proyecto esté subido al repositorio.'
+            exit 1
+          }
+          Write-Host "Proyecto encontrado: $($project.FullName)"
+          "project_path=$($project.FullName)" >> $env:GITHUB_OUTPUT
 
-      - name: Publicar EXE para Windows x64
-        run: >-
-          dotnet publish GORTEX-Windows/GORTEX.Windows.csproj
-          --configuration Release
-          --runtime win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true
-          --output GORTEX-Windows/out
+      - name: Restaurar dependencias
+        shell: pwsh
+        run: dotnet restore "${{ steps.project.outputs.project_path }}"
+
+      - name: Publicar GORTEX.exe para Windows x64
+        shell: pwsh
+        run: |
+          dotnet publish "${{ steps.project.outputs.project_path }}" `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            --output "$env:GITHUB_WORKSPACE/publish"
 
       - name: Subir GORTEX.exe
         uses: actions/upload-artifact@v4
         with:
           name: GORTEX-Launcher-Windows-x64
-          path: GORTEX-Windows/out/GORTEX.exe
+          path: publish/GORTEX.exe
           if-no-files-found: error
           retention-days: 30
